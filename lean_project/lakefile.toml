@@ -1,0 +1,8 @@
+name = "erdos835"
+version = "0.1.0"
+
+[leanOptions]
+warningAsError = true
+
+[[lean_lib]]
+name = "Erdos835"
