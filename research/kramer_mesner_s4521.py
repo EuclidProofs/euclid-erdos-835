@@ -744,19 +744,36 @@ def solve_km_system(
     elif lp_res.status != 0:
         raise RuntimeError(f"Unexpected LP status {lp_res.status} for {group_name}: {lp_res.message}")
 
-    # 5. Exact 0-1 MILP via HiGHS branch-and-cut (single-threaded for macOS arm64 stability)
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message="Unrecognized options detected", category=RuntimeWarning)
+    # 5. Exact 0-1 MILP via HiGHS branch-and-cut
+    # Use a strictly positive unit objective c = 1 (identical feasible set to c = 0,
+    # while avoiding HiGHS zero-objective presolve edge cases across SciPy versions).
+    c_ones = np.ones(n_valid, dtype=np.float64)
+    A_float = A_valid.astype(np.float64)
+    integrality = np.ones(n_valid, dtype=np.int8)
+    bounds_01 = Bounds(np.zeros(n_valid), np.ones(n_valid))
+    constraints_eq = LinearConstraint(A_float, b_ones, b_ones)
+    milp_res = milp(
+        c=c_ones,
+        integrality=integrality,
+        bounds=bounds_01,
+        constraints=constraints_eq,
+        options={
+            "time_limit": milp_time_limit,
+            "mip_rel_gap": 0.0,
+            "presolve": True,
+        },
+    )
+    if milp_res.status == 4:
+        # Fallback without presolve if HiGHS returns status 4 on a tiny/degenerate system
         milp_res = milp(
-            c=c_zero,
-            integrality=np.ones(n_valid, dtype=np.int8),
-            bounds=Bounds(np.zeros(n_valid), np.ones(n_valid)),
-            constraints=LinearConstraint(A_valid.astype(np.float64), b_ones, b_ones),
+            c=c_ones,
+            integrality=integrality,
+            bounds=bounds_01,
+            constraints=constraints_eq,
             options={
                 "time_limit": milp_time_limit,
                 "mip_rel_gap": 0.0,
-                "presolve": True,
-                "threads": 1,
+                "presolve": False,
             },
         )
 
